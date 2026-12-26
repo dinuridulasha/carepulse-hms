@@ -290,10 +290,61 @@ const registerPatient = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * POST /api/auth/forgot-password
+ * Verifies user existence by username or email, hashes the new password
+ * with bcrypt, and updates password_hash in MySQL.
+ */
+const forgotPassword = asyncHandler(async (req, res) => {
+  const { identifier, username, email, newPassword, confirmPassword } = req.body || {};
+  const loginId = (identifier || username || email || '').trim();
+
+  if (!loginId) {
+    throw createHttpError(400, 'Username or email is required.');
+  }
+
+  if (!newPassword || String(newPassword).length < 6) {
+    throw createHttpError(400, 'New password must be at least 6 characters long.');
+  }
+
+  if (confirmPassword !== undefined && String(confirmPassword) !== String(newPassword)) {
+    throw createHttpError(400, 'New password and confirm password do not match.');
+  }
+
+  const [rows] = await pool.query(
+    'SELECT user_id, username, email, is_active FROM users WHERE username = ? OR email = ? LIMIT 1',
+    [loginId, loginId]
+  );
+
+  if (rows.length === 0) {
+    throw createHttpError(404, 'No account found with that username or email.');
+  }
+
+  const user = rows[0];
+  if (!user.is_active) {
+    throw createHttpError(403, 'Account is deactivated. Please contact an Administrator.');
+  }
+
+  const newHash = await bcrypt.hash(String(newPassword), 10);
+  await pool.query('UPDATE users SET password_hash = ? WHERE user_id = ?', [
+    newHash,
+    user.user_id,
+  ]);
+
+  req.auditUserId = user.user_id;
+  req.auditAction = 'FORGOT_PASSWORD_RESET';
+
+  res.json({
+    success: true,
+    message: 'Password reset successfully. You can now sign in with your new password.',
+  });
+});
+
 module.exports = {
   login,
   logout,
   changePassword,
   getProfile,
   registerPatient,
+  forgotPassword,
 };

@@ -3,16 +3,21 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
   HeartPulse,
   Lock,
   LogIn,
   Sparkles,
   User,
 } from 'lucide-react';
+import Modal from '../../components/Modal';
 import PublicHeader from '../../components/PublicHeader';
 import PublicFooter from '../../components/PublicFooter';
+import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { isRequired, validateFields } from '../../utils/validators';
+import { isMinLength, isRequired, validateFields } from '../../utils/validators';
 
 const DEMO_ACCOUNTS = [
   { role: 'Administrator', username: 'admin', password: 'Hms@2026!', accent: 'bg-sky-50/90 text-sky-800 border-sky-200/80 hover:bg-sky-100 hover:border-sky-300' },
@@ -33,6 +38,20 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+
+  // Forgot Password modal state
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [resetForm, setResetForm] = useState({
+    identifier: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [resetFieldErrors, setResetFieldErrors] = useState({});
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -70,6 +89,60 @@ export default function LoginPage() {
     setIdentifier(account.username);
     setPassword(account.password);
     performLogin(account.username, account.password);
+  };
+
+  const openForgotModal = () => {
+    setResetForm({
+      identifier: identifier.trim(),
+      newPassword: '',
+      confirmPassword: '',
+    });
+    setResetFieldErrors({});
+    setResetError('');
+    setResetSuccess('');
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setForgotOpen(true);
+  };
+
+  const handleResetSubmit = async (e) => {
+    e.preventDefault();
+    const { errors, isValid } = validateFields({
+      identifier: isRequired(resetForm.identifier, 'Username or email is required'),
+      newPassword: isMinLength(
+        resetForm.newPassword,
+        6,
+        'New password must be at least 6 characters'
+      ),
+      confirmPassword: !resetForm.confirmPassword
+        ? 'Please confirm your new password'
+        : resetForm.confirmPassword !== resetForm.newPassword
+        ? 'Passwords do not match.'
+        : '',
+    });
+    setResetFieldErrors(errors);
+    if (!isValid) return;
+
+    setResetError('');
+    setResetSuccess('');
+    setResetSubmitting(true);
+    try {
+      const { data } = await api.post('/auth/forgot-password', {
+        identifier: resetForm.identifier.trim(),
+        newPassword: resetForm.newPassword,
+      });
+      setResetSuccess(
+        data?.message || 'Password reset successfully. You can now sign in with your new password.'
+      );
+      setIdentifier(resetForm.identifier.trim());
+      setPassword('');
+    } catch (err) {
+      setResetError(
+        err.response?.data?.message || 'Unable to reset password. Please try again.'
+      );
+    } finally {
+      setResetSubmitting(false);
+    }
   };
 
   return (
@@ -183,6 +256,15 @@ export default function LoginPage() {
                   {fieldErrors.password && (
                     <p className="mt-1 text-xs text-rose-600">{fieldErrors.password}</p>
                   )}
+                  <div className="flex justify-end mt-2">
+                    <button
+                      type="button"
+                      onClick={openForgotModal}
+                      className="text-xs font-semibold text-teal-600 hover:text-teal-700 transition-colors cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -229,6 +311,188 @@ export default function LoginPage() {
       </main>
 
       <PublicFooter />
+
+      {/* Forgot Password Modal */}
+      <Modal
+        isOpen={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        title="Reset Your Password"
+        maxWidth="max-w-md"
+      >
+        {resetError && (
+          <div className="mb-4 flex items-start gap-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{resetError}</span>
+          </div>
+        )}
+
+        {resetSuccess ? (
+          <div className="py-4 text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+              <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Password Updated</h3>
+              <p className="mt-1 text-sm text-slate-600">{resetSuccess}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setForgotOpen(false)}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+            >
+              Back to Sign In
+            </button>
+          </div>
+        ) : (
+          <form noValidate onSubmit={handleResetSubmit} className="space-y-4">
+            <p className="text-xs text-slate-500">
+              Enter your registered username or email address and choose a new password.
+            </p>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                Username or Email *
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={resetForm.identifier}
+                  onChange={(e) => {
+                    setResetForm((p) => ({ ...p, identifier: e.target.value }));
+                    setResetFieldErrors((p) => ({ ...p, identifier: '' }));
+                    if (resetError) setResetError('');
+                  }}
+                  placeholder="e.g. dr_carter or user@gmail.com"
+                  className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-sky-500/15 ${
+                    resetFieldErrors.identifier
+                      ? 'border-red-500'
+                      : 'border-slate-200 focus:border-sky-500'
+                  }`}
+                />
+              </div>
+              {resetFieldErrors.identifier && (
+                <p className="mt-1 text-xs text-rose-600">{resetFieldErrors.identifier}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                New Password *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  value={resetForm.newPassword}
+                  onChange={(e) => {
+                    const nextNew = e.target.value;
+                    setResetForm((p) => ({ ...p, newPassword: nextNew }));
+                    setResetFieldErrors((p) => ({
+                      ...p,
+                      newPassword:
+                        nextNew && nextNew.length < 6
+                          ? 'New password must be at least 6 characters'
+                          : '',
+                      confirmPassword:
+                        resetForm.confirmPassword && resetForm.confirmPassword !== nextNew
+                          ? 'Passwords do not match.'
+                          : '',
+                    }));
+                  }}
+                  placeholder="Minimum 6 characters"
+                  className={`w-full pl-10 pr-10 py-2.5 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-sky-500/15 ${
+                    resetFieldErrors.newPassword
+                      ? 'border-red-500'
+                      : 'border-slate-200 focus:border-sky-500'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                >
+                  {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {resetFieldErrors.newPassword && (
+                <p className="mt-1 text-xs text-rose-600">{resetFieldErrors.newPassword}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                Confirm Password *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  value={resetForm.confirmPassword}
+                  onChange={(e) => {
+                    const nextConfirm = e.target.value;
+                    setResetForm((p) => ({ ...p, confirmPassword: nextConfirm }));
+                    setResetFieldErrors((p) => ({
+                      ...p,
+                      confirmPassword:
+                        nextConfirm && nextConfirm !== resetForm.newPassword
+                          ? 'Passwords do not match.'
+                          : '',
+                    }));
+                  }}
+                  placeholder="Re-enter new password"
+                  className={`w-full pl-10 pr-10 py-2.5 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-sky-500/15 ${
+                    resetFieldErrors.confirmPassword
+                      ? 'border-red-500'
+                      : 'border-slate-200 focus:border-sky-500'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+              {resetFieldErrors.confirmPassword && (
+                <p className="mt-1 text-xs text-rose-600">{resetFieldErrors.confirmPassword}</p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                disabled={resetSubmitting}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  resetSubmitting ||
+                  (Boolean(resetForm.confirmPassword) &&
+                    resetForm.confirmPassword !== resetForm.newPassword)
+                }
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              >
+                {resetSubmitting ? 'Resetting...' : 'Reset Password'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
