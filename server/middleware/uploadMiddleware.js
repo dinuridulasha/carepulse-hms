@@ -2,15 +2,21 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 
-const uploadDir = path.join(__dirname, '..', 'uploads');
-const profileUploadDir = path.join(uploadDir, 'profiles');
+const uploadDir = process.env.VERCEL
+  ? '/tmp/uploads'
+  : path.join(__dirname, '..', 'uploads');
+const profileUploadDir = process.env.VERCEL
+  ? '/tmp/uploads/profiles'
+  : path.join(uploadDir, 'profiles');
 
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
 }
-if (!fs.existsSync(profileUploadDir)) {
-  fs.mkdirSync(profileUploadDir, { recursive: true });
-}
+
+ensureDir(uploadDir);
+ensureDir(profileUploadDir);
 
 function makeFilename(file) {
   const ext = path.extname(file.originalname).toLowerCase();
@@ -24,6 +30,7 @@ function makeFilename(file) {
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
+    ensureDir(uploadDir);
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
@@ -33,6 +40,7 @@ const storage = multer.diskStorage({
 
 const profileStorage = multer.diskStorage({
   destination: (req, file, cb) => {
+    ensureDir(profileUploadDir);
     cb(null, profileUploadDir);
   },
   filename: (req, file, cb) => {
