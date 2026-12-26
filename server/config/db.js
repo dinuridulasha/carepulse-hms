@@ -82,9 +82,32 @@ async function ensureEmployeeSchema() {
   return employeeSchemaPromise;
 }
 
+let userProfileSchemaPromise = null;
+
+/**
+ * Ensures the `users.phone` column exists on existing databases.
+ */
+async function ensureUserProfileSchema() {
+  if (!userProfileSchemaPromise) {
+    userProfileSchemaPromise = (async () => {
+      try {
+        const [cols] = await pool.query("SHOW COLUMNS FROM users LIKE 'phone'");
+        if (cols.length === 0) {
+          await pool.query('ALTER TABLE users ADD COLUMN phone VARCHAR(20) NULL AFTER email');
+        }
+      } catch (error) {
+        userProfileSchemaPromise = null;
+        throw error;
+      }
+    })();
+  }
+  return userProfileSchemaPromise;
+}
+
 module.exports = {
   pool,
   testConnection,
   ensureDoctorSchema,
   ensureEmployeeSchema,
+  ensureUserProfileSchema,
 };

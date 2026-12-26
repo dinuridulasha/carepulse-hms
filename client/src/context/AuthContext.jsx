@@ -51,6 +51,17 @@ export function AuthProvider({ children }) {
     }
   }, [navigate]);
 
+  const updateUser = useCallback((updatedUser) => {
+    setUser((prev) => {
+      const nextUser = { ...(prev || {}), ...updatedUser };
+      const activeToken = getStoredToken();
+      if (activeToken) {
+        saveAuthSession(activeToken, nextUser);
+      }
+      return nextUser;
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -61,6 +72,7 @@ export function AuthProvider({ children }) {
         clearSessionNotice: () => setSessionNotice(''),
         login,
         logout,
+        updateUser,
       }}
     >
       {children}

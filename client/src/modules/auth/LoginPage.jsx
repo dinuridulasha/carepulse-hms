@@ -38,6 +38,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [demoUsernames, setDemoUsernames] = useState({});
 
   // Forgot Password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -58,6 +59,28 @@ export default function LoginPage() {
       navigate('/dashboard', { replace: true });
     }
   }, [isAuthenticated, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/auth/demo-accounts')
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data?.accounts)) return;
+        const map = {};
+        for (const item of data.accounts) {
+          if (item.role && item.username) {
+            map[item.role] = item.username;
+          }
+        }
+        setDemoUsernames(map);
+      })
+      .catch(() => {
+        // Fallback silently to default DEMO_ACCOUNTS usernames
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const performLogin = async (loginId, loginPass) => {
     setError('');
@@ -85,10 +108,11 @@ export default function LoginPage() {
   };
 
   const handleDemoLogin = (account) => {
+    const resolvedUsername = demoUsernames[account.role] || account.username;
     setFieldErrors({});
-    setIdentifier(account.username);
+    setIdentifier(resolvedUsername);
     setPassword(account.password);
-    performLogin(account.username, account.password);
+    performLogin(resolvedUsername, account.password);
   };
 
   const openForgotModal = () => {

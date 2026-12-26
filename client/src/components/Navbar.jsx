@@ -1,15 +1,20 @@
+import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { LogOut, Menu, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { resolveAssetUrl } from '../services/api';
 import { NAV_ITEMS } from '../utils/roles';
+import ProfileModal from './ProfileModal';
 
 export default function Navbar({ onMenuToggle }) {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const currentNav = NAV_ITEMS.find((item) => location.pathname.startsWith(item.path));
   const pageTitle = currentNav?.label || 'Hospital Management System';
   const initial = (user?.username || 'U').slice(0, 1).toUpperCase();
+  const avatarSrc = user?.profile_image ? resolveAssetUrl(user.profile_image) : '';
 
   return (
     <header className="h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between sticky top-0 z-20">
@@ -36,21 +41,37 @@ export default function Navbar({ onMenuToggle }) {
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-50 to-teal-50/70 border border-sky-200/70 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setProfileOpen(true)}
+          title="My Profile"
+          className="flex items-center gap-2.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-50 to-teal-50/70 border border-sky-200/70 hover:border-teal-300 hover:shadow-sm shadow-2xs transition cursor-pointer"
+        >
           <div className="relative">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-sky-600 to-teal-600 text-white text-xs font-bold flex items-center justify-center ring-2 ring-white shadow-xs">
-              {initial}
+            <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-sky-600 to-teal-600 text-white text-xs font-bold flex items-center justify-center ring-2 ring-white shadow-xs">
+              {avatarSrc ? (
+                <img
+                  src={avatarSrc}
+                  alt={user?.username || 'Profile'}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initial
+              )}
             </div>
             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
           </div>
-          <div className="text-left">
+          <div className="hidden sm:block text-left">
             <p className="text-xs font-semibold text-slate-900 leading-none">{user?.username}</p>
             <p className="text-[11px] text-teal-700 font-medium mt-0.5 leading-none flex items-center gap-1">
               <ShieldCheck className="w-3 h-3" />
               {user?.role_name}
             </p>
           </div>
-        </div>
+        </button>
 
         <button
           type="button"
@@ -61,6 +82,8 @@ export default function Navbar({ onMenuToggle }) {
           <span className="hidden sm:inline">Logout</span>
         </button>
       </div>
+
+      <ProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
     </header>
   );
 }

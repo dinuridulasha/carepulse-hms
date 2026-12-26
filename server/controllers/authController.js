@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { pool } = require('../config/db');
+const { pool, ensureDoctorSchema, ensureEmployeeSchema, ensureUserProfileSchema } = require('../config/db');
 const { asyncHandler, createHttpError } = require('../utils/asyncHandler');
 const { revokeToken } = require('../middleware/authMiddleware');
 const { withTransaction } = require('../utils/dbHelpers');
@@ -10,6 +10,34 @@ const {
   assertValidPhone,
   assertEnum,
 } = require('../utils/validators');
+
+const DEMO_ROLE_ORDER = [
+  'Administrator',
+  'Doctor',
+  'Nurse',
+  'Receptionist',
+  'Laboratory Staff',
+  'Pharmacist',
+  'Accountant',
+];
+const SEEDED_DEMO_USER_IDS = new Set([1, 2, 5, 6, 7, 8, 9]);
+const SEEDED_DEMO_USERNAMES = new Set([
+  'admin',
+  'dr_carter',
+  'nurse_claire',
+  'reception_maya',
+  'lab_liam',
+  'pharm_noah',
+  'acct_olivia',
+]);
+
+function isDemoAccountUser(userRow) {
+  if (!userRow) return false;
+  return (
+    SEEDED_DEMO_USER_IDS.has(Number(userRow.user_id)) ||
+    SEEDED_DEMO_USERNAMES.has(String(userRow.username || ''))
+  );
+}
 
 /**
  * POST /api/auth/login
@@ -147,14 +175,17 @@ const changePassword = asyncHandler(async (req, res) => {
 });
 
 /**
- * GET /api/auth/profile
+ * GET /api/auth/me & GET /api/auth/profile
  * Returns the authenticated user's profile and linked staff/doctor metadata.
  */
 const getProfile = asyncHandler(async (req, res) => {
+  await Promise.all([ensureUserProfileSchema(), ensureDoctorSchema(), ensureEmployeeSchema()]);
   const [rows] = await pool.query(
-    `SELECT u.user_id, u.username, u.email, u.role_id, u.is_active, u.last_login,
+    `SELECT u.user_id, u.username, u.email, u.phone, u.role_id, u.is_active, u.last_login,
             r.role_name, d.doctor_id, d.department_id AS doctor_department_id,
-            d.specialization, e.employee_id, e.designation, e.department_id AS staff_department_id
+            d.specialization, e.employee_id, e.designation, e.department_id AS staff_department_id,
+            e.profile_image,
+            COALESCE(NULLIF(d.full_name, ''), NULLIF(e.full_name, ''), '') AS full_name
      FROM users u
      INNER JOIN roles r ON u.role_id = r.role_id
      LEFT JOIN doctors d ON d.user_id = u.user_id
@@ -170,7 +201,172 @@ const getProfile = asyncHandler(async (req, res) => {
 
   res.json({
     success: true,
-    user: rows[0],
+    user: {
+      ...rows[0],
+      is_demo_account: isDemoAccountUser(rows[0]),
+    },
+  });
+});
+
+/**
+ * PUT /api/auth/profile
+ * Updates the logged-in user's profile details (username, full_name, email, phone)
+ * and/or hashes & updates a new password.
+ */
+const updateProfile = asyncHandler(async (req, res) => {
+  await Promise.all([ensureUserProfileSchema(), ensureDoctorSchema(), ensureEmployeeSchema()]);
+  const { username, full_name, email, phone, newPassword, confirmPassword } = req.body || {};
+
+  const hasProfileFields =
+    username !== undefined ||
+    full_name !== undefined ||
+    email !== undefined ||
+    phone !== undefined;
+  const hasPasswordUpdate = newPassword !== undefined && String(newPassword).length > 0;
+
+  if (!hasProfileFields && !hasPasswordUpdate) {
+    throw createHttpError(400, 'No profile or password changes provided.');
+  }
+
+  let cleanUsername;
+  if (username !== undefined) {
+    cleanUsername = assertRequired(username, 'Username');
+  }
+
+  let cleanEmail;
+  if (email !== undefined) {
+    cleanEmail = assertRequired(email, 'Email');
+    if (/[A-Z]/.test(cleanEmail)) {
+      throw createHttpError(400, 'Email must use lowercase letters only.');
+    }
+    if (!/^[a-z0-9._%+-]+@gmail\.com$/.test(cleanEmail)) {
+      throw createHttpError(
+        400,
+        'Please enter a valid lowercase @gmail.com address (e.g., name@gmail.com).'
+      );
+    }
+  }
+
+  let cleanPhone;
+  if (phone !== undefined) {
+    const trimmedPhone = phone === null ? '' : String(phone).trim();
+    if (trimmedPhone !== '' && !/^\d{10}$/.test(trimmedPhone)) {
+      throw createHttpError(400, 'Phone number must be exactly 10 digits.');
+    }
+    cleanPhone = trimmedPhone || null;
+  }
+
+  let newPasswordHash = null;
+  if (hasPasswordUpdate) {
+    if (String(newPassword).length < 6) {
+      throw createHttpError(400, 'New password must be at least 6 characters long.');
+    }
+    if (confirmPassword !== undefined && String(confirmPassword) !== String(newPassword)) {
+      throw createHttpError(400, 'New password and confirm password do not match.');
+    }
+    newPasswordHash = await bcrypt.hash(String(newPassword), 10);
+  }
+
+  let updatedUser;
+  try {
+    updatedUser = await withTransaction(async (conn) => {
+      const [currentRows] = await conn.query(
+        'SELECT user_id, username FROM users WHERE user_id = ? LIMIT 1',
+        [req.user.user_id]
+      );
+      if (currentRows.length === 0) {
+        throw createHttpError(404, 'User not found.');
+      }
+
+      const currentUser = currentRows[0];
+      if (
+        cleanUsername !== undefined &&
+        cleanUsername !== currentUser.username &&
+        isDemoAccountUser(currentUser)
+      ) {
+        throw createHttpError(
+          400,
+          'Username cannot be changed for demo accounts.'
+        );
+      }
+
+      const userUpdates = [];
+      const userValues = [];
+
+      if (cleanUsername !== undefined && !isDemoAccountUser(currentUser)) {
+        userUpdates.push('username = ?');
+        userValues.push(cleanUsername);
+      }
+      if (cleanEmail !== undefined) {
+        userUpdates.push('email = ?');
+        userValues.push(cleanEmail);
+      }
+      if (cleanPhone !== undefined) {
+        userUpdates.push('phone = ?');
+        userValues.push(cleanPhone);
+      }
+      if (newPasswordHash) {
+        userUpdates.push('password_hash = ?');
+        userValues.push(newPasswordHash);
+      }
+
+      if (userUpdates.length > 0) {
+        const [resUpdate] = await conn.query(
+          `UPDATE users SET ${userUpdates.join(', ')} WHERE user_id = ?`,
+          [...userValues, req.user.user_id]
+        );
+        if (resUpdate.affectedRows === 0) {
+          throw createHttpError(404, 'User not found.');
+        }
+      }
+
+      if (full_name !== undefined) {
+        const cleanFullName = full_name === null ? '' : String(full_name).trim();
+        await conn.query('UPDATE employees SET full_name = ? WHERE user_id = ?', [
+          cleanFullName || null,
+          req.user.user_id,
+        ]);
+        if (cleanFullName) {
+          await conn.query('UPDATE doctors SET full_name = ? WHERE user_id = ?', [
+            cleanFullName,
+            req.user.user_id,
+          ]);
+        }
+      }
+
+      const [rows] = await conn.query(
+        `SELECT u.user_id, u.username, u.email, u.phone, u.role_id, u.is_active, u.last_login,
+                r.role_name, d.doctor_id, d.department_id AS doctor_department_id,
+                d.specialization, e.employee_id, e.designation, e.department_id AS staff_department_id,
+                e.profile_image,
+                COALESCE(NULLIF(d.full_name, ''), NULLIF(e.full_name, ''), '') AS full_name
+         FROM users u
+         INNER JOIN roles r ON u.role_id = r.role_id
+         LEFT JOIN doctors d ON d.user_id = u.user_id
+         LEFT JOIN employees e ON e.user_id = u.user_id
+         WHERE u.user_id = ?
+         LIMIT 1`,
+        [req.user.user_id]
+      );
+      return rows[0];
+    });
+  } catch (err) {
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      throw createHttpError(409, 'Username or email is already in use.');
+    }
+    throw err;
+  }
+
+  req.auditAction = hasPasswordUpdate ? 'PROFILE_PASSWORD_UPDATE' : 'UPDATE_PROFILE';
+  res.json({
+    success: true,
+    message: hasPasswordUpdate
+      ? 'Password updated successfully.'
+      : 'Profile updated successfully.',
+    user: {
+      ...updatedUser,
+      is_demo_account: isDemoAccountUser(updatedUser),
+    },
   });
 });
 
@@ -340,11 +536,49 @@ const forgotPassword = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/auth/demo-accounts
+ * Returns current active usernames for the 7 demo roles so Quick Demo Sign-In
+ * stays in sync even if a demo user updates their username.
+ */
+const getDemoAccounts = asyncHandler(async (req, res) => {
+  const placeholders = DEMO_ROLE_ORDER.map(() => '?').join(', ');
+  const [rows] = await pool.query(
+    `SELECT u.user_id, u.username, r.role_name
+     FROM users u
+     INNER JOIN roles r ON u.role_id = r.role_id
+     WHERE u.is_active = TRUE
+       AND r.role_name IN (${placeholders})
+     ORDER BY u.user_id ASC`,
+    DEMO_ROLE_ORDER
+  );
+
+  const byRole = {};
+  for (const row of rows) {
+    const existing = byRole[row.role_name];
+    if (
+      !existing ||
+      (!SEEDED_DEMO_USER_IDS.has(existing.user_id) && SEEDED_DEMO_USER_IDS.has(row.user_id))
+    ) {
+      byRole[row.role_name] = row;
+    }
+  }
+
+  const accounts = DEMO_ROLE_ORDER.filter((role) => byRole[role]).map((role) => ({
+    role,
+    username: byRole[role].username,
+  }));
+
+  res.json({ success: true, accounts });
+});
+
 module.exports = {
   login,
   logout,
   changePassword,
   getProfile,
+  updateProfile,
   registerPatient,
   forgotPassword,
+  getDemoAccounts,
 };
