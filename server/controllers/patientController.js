@@ -1,4 +1,4 @@
-const { pool } = require('../config/db');
+const { pool, ensurePatientSchema } = require('../config/db');
 const { asyncHandler, createHttpError } = require('../utils/asyncHandler');
 const { withTransaction, buildUpdateFields } = require('../utils/dbHelpers');
 const {
@@ -18,6 +18,7 @@ const PATIENT_FIELDS = [
   'full_name',
   'dob',
   'gender',
+  'nationality',
   'phone',
   'address',
   'blood_group',
@@ -30,6 +31,7 @@ const PATIENT_FIELDS = [
  * Lists and searches patients by name, phone, or numeric ID.
  */
 const getAllPatients = asyncHandler(async (req, res) => {
+  await ensurePatientSchema();
   const { search = '', patient_type } = req.query;
   const conditions = [];
   const params = [];
@@ -64,6 +66,7 @@ const getAllPatients = asyncHandler(async (req, res) => {
  * Fetches a single patient record.
  */
 const getPatientById = asyncHandler(async (req, res) => {
+  await ensurePatientSchema();
   const [rows] = await pool.query('SELECT * FROM patients WHERE patient_id = ? LIMIT 1', [
     req.params.id,
   ]);
@@ -159,10 +162,12 @@ const getPatientHistory = asyncHandler(async (req, res) => {
  * Registers a new inpatient or outpatient.
  */
 const createPatient = asyncHandler(async (req, res) => {
+  await ensurePatientSchema();
   const {
     full_name,
     dob,
     gender,
+    nationality = null,
     phone,
     address = null,
     blood_group = null,
@@ -182,11 +187,26 @@ const createPatient = asyncHandler(async (req, res) => {
     assertValidPhone(emergency_contact, 'Emergency contact');
   }
 
+  const cleanNationality =
+    nationality !== undefined && nationality !== null && String(nationality).trim()
+      ? String(nationality).trim()
+      : null;
+
   const [result] = await pool.query(
     `INSERT INTO patients
-      (full_name, dob, gender, phone, address, blood_group, emergency_contact, patient_type)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [full_name, dob, gender, phone, address, blood_group, emergency_contact, patient_type]
+      (full_name, dob, gender, nationality, phone, address, blood_group, emergency_contact, patient_type)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      full_name,
+      dob,
+      gender,
+      cleanNationality,
+      phone,
+      address,
+      blood_group,
+      emergency_contact,
+      patient_type,
+    ]
   );
 
   const [created] = await pool.query('SELECT * FROM patients WHERE patient_id = ?', [
@@ -202,6 +222,7 @@ const createPatient = asyncHandler(async (req, res) => {
  * Updates patient demographics and type.
  */
 const updatePatient = asyncHandler(async (req, res) => {
+  await ensurePatientSchema();
   if (req.body.full_name !== undefined) assertRequired(req.body.full_name, 'Full name');
   if (req.body.dob !== undefined) assertPastOrTodayDate(req.body.dob, 'Date of birth');
   if (req.body.gender !== undefined) assertEnum(req.body.gender, VALID_GENDERS, 'gender');

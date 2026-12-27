@@ -12,6 +12,7 @@ const INITIAL_FORM = {
   full_name: '',
   dob: '',
   gender: 'Male',
+  nationality: 'Sri Lankan',
   phone: '',
   address: '',
   blood_group: '',
@@ -20,6 +21,15 @@ const INITIAL_FORM = {
 };
 
 const BLOOD_GROUPS = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const NATIONALITIES = [
+  'Sri Lankan',
+  'Indian',
+  'Maldivian',
+  'British',
+  'Australian',
+  'American',
+  'Other',
+];
 
 export default function AddPatientModal({ isOpen, onClose, patient = null, onSaved }) {
   const isEditing = Boolean(patient?.patient_id);
@@ -34,6 +44,7 @@ export default function AddPatientModal({ isOpen, onClose, patient = null, onSav
         full_name: patient.full_name || '',
         dob: patient.dob ? String(patient.dob).slice(0, 10) : '',
         gender: patient.gender || 'Male',
+        nationality: patient.nationality || '',
         phone: patient.phone || '',
         address: patient.address || '',
         blood_group: patient.blood_group || '',
@@ -89,6 +100,7 @@ export default function AddPatientModal({ isOpen, onClose, patient = null, onSav
     try {
       const payload = {
         ...form,
+        nationality: form.nationality ? form.nationality.trim() : null,
         blood_group: form.blood_group || null,
         address: form.address || null,
         emergency_contact: form.emergency_contact || null,
@@ -239,6 +251,25 @@ export default function AddPatientModal({ isOpen, onClose, patient = null, onSav
           {fieldErrors.emergency_contact && (
             <p className="text-xs text-red-500 mt-1">{fieldErrors.emergency_contact}</p>
           )}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Nationality <span className="text-slate-400 font-normal">(Optional)</span>
+          </label>
+          <select
+            name="nationality"
+            value={form.nationality}
+            onChange={handleChange}
+            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+          >
+            <option value="">Not specified</option>
+            {NATIONALITIES.map((nat) => (
+              <option key={nat} value={nat}>
+                {nat}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div>
