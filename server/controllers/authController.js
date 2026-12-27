@@ -15,6 +15,7 @@ const {
   assertValidEmail,
   assertValidPhone,
   assertEnum,
+  assertPastOrTodayDate,
 } = require('../utils/validators');
 
 const DEMO_ROLE_ORDER = [
@@ -417,10 +418,7 @@ const registerPatient = asyncHandler(async (req, res) => {
     throw createHttpError(400, 'Password must be at least 6 characters.');
   }
 
-  const patientDob =
-    dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim())
-      ? String(dob).trim()
-      : '1990-01-01';
+  const patientDob = assertPastOrTodayDate(dob, 'Date of birth');
 
   let created;
   try {
@@ -479,6 +477,7 @@ const registerPatient = asyncHandler(async (req, res) => {
         email: cleanEmail,
         patient_id: patientResult.insertId,
         full_name: cleanName,
+        dob: patientDob,
         nationality: cleanNationality,
         address: cleanAddress,
       };
