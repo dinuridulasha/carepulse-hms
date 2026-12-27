@@ -104,10 +104,35 @@ async function ensureUserProfileSchema() {
   return userProfileSchemaPromise;
 }
 
+let patientSchemaPromise = null;
+
+/**
+ * Ensures the `patients.nationality` column exists on existing databases.
+ */
+async function ensurePatientSchema() {
+  if (!patientSchemaPromise) {
+    patientSchemaPromise = (async () => {
+      try {
+        const [cols] = await pool.query("SHOW COLUMNS FROM patients LIKE 'nationality'");
+        if (cols.length === 0) {
+          await pool.query(
+            'ALTER TABLE patients ADD COLUMN nationality VARCHAR(100) NULL AFTER gender'
+          );
+        }
+      } catch (error) {
+        patientSchemaPromise = null;
+        throw error;
+      }
+    })();
+  }
+  return patientSchemaPromise;
+}
+
 module.exports = {
   pool,
   testConnection,
   ensureDoctorSchema,
   ensureEmployeeSchema,
   ensureUserProfileSchema,
+  ensurePatientSchema,
 };

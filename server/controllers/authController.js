@@ -1,6 +1,12 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { pool, ensureDoctorSchema, ensureEmployeeSchema, ensureUserProfileSchema } = require('../config/db');
+const {
+  pool,
+  ensureDoctorSchema,
+  ensureEmployeeSchema,
+  ensureUserProfileSchema,
+  ensurePatientSchema,
+} = require('../config/db');
 const { asyncHandler, createHttpError } = require('../utils/asyncHandler');
 const { revokeToken } = require('../middleware/authMiddleware');
 const { withTransaction } = require('../utils/dbHelpers');
@@ -371,6 +377,7 @@ const updateProfile = asyncHandler(async (req, res) => {
 });
 
 const registerPatient = asyncHandler(async (req, res) => {
+  await ensurePatientSchema();
   const {
     nationality,
     phone,
@@ -378,6 +385,7 @@ const registerPatient = asyncHandler(async (req, res) => {
     email,
     gender,
     blood_group,
+    address,
     password,
     dob,
   } = req.body;
@@ -390,6 +398,11 @@ const registerPatient = asyncHandler(async (req, res) => {
   const cleanNationality = nationality && String(nationality).trim()
     ? String(nationality).trim()
     : 'Sri Lankan';
+
+  const cleanAddress =
+    address !== undefined && address !== null && String(address).trim()
+      ? String(address).trim()
+      : null;
 
   const cleanBloodGroup =
     blood_group !== undefined && blood_group !== null && String(blood_group).trim() !== ''
@@ -408,7 +421,6 @@ const registerPatient = asyncHandler(async (req, res) => {
     dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim())
       ? String(dob).trim()
       : '1990-01-01';
-  const addressNote = `Nationality: ${cleanNationality}`;
 
   let created;
   try {
@@ -456,9 +468,9 @@ const registerPatient = asyncHandler(async (req, res) => {
       );
 
       const [patientResult] = await conn.query(
-        `INSERT INTO patients (full_name, dob, gender, phone, address, blood_group, emergency_contact, patient_type)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, 'Outpatient')`,
-        [cleanName, patientDob, cleanGender, cleanPhone, addressNote, cleanBloodGroup]
+        `INSERT INTO patients (full_name, dob, gender, nationality, phone, address, blood_group, emergency_contact, patient_type)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'Outpatient')`,
+        [cleanName, patientDob, cleanGender, cleanNationality, cleanPhone, cleanAddress, cleanBloodGroup]
       );
 
       return {
@@ -467,6 +479,8 @@ const registerPatient = asyncHandler(async (req, res) => {
         email: cleanEmail,
         patient_id: patientResult.insertId,
         full_name: cleanName,
+        nationality: cleanNationality,
+        address: cleanAddress,
       };
     });
   } catch (err) {

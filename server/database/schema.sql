@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS patients (
   full_name VARCHAR(150) NOT NULL,
   dob DATE NOT NULL,
   gender ENUM('Male', 'Female', 'Other') NOT NULL,
+  nationality VARCHAR(100) NULL,
   phone VARCHAR(20) NOT NULL,
   address TEXT NULL,
   blood_group ENUM('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-') NULL,
