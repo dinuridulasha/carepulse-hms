@@ -23,7 +23,6 @@ import {
   isMinLength,
   isRequired,
   isValidEmail,
-  isValidPhone,
   validateFields,
 } from '../utils/validators';
 
@@ -83,16 +82,25 @@ export default function SignUpPage() {
     if (apiError) setApiError('');
   };
 
+  const handleMobileChange = (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+    setForm((prev) => ({ ...prev, mobileLocal: digitsOnly }));
+    setErrors((prev) => ({
+      ...prev,
+      mobileLocal:
+        digitsOnly.length > 0 && digitsOnly.length < 9
+          ? 'Please enter a valid 9-digit mobile number (e.g. 771234567)'
+          : '',
+    }));
+    if (apiError) setApiError('');
+  };
+
   const validateStep1 = () => {
-    const formattedPhone = normalizeSriLankanMobile(form.mobileLocal);
     const { errors: stepErrors, isValid } = validateFields({
       nationality: isRequired(form.nationality, 'Nationality is required'),
-      mobileLocal: !form.mobileLocal.trim()
-        ? 'Mobile number is required'
-        : isValidPhone(
-            formattedPhone,
-            'Enter a valid 9-digit mobile number after +94 (e.g., 771234567)'
-          ),
+      mobileLocal: !/^\d{9}$/.test(form.mobileLocal)
+        ? 'Please enter a valid 9-digit mobile number (e.g. 771234567)'
+        : '',
       full_name: isRequired(form.full_name, 'Full name is required'),
     });
     setErrors(stepErrors);
@@ -297,9 +305,11 @@ export default function SignUpPage() {
                     </span>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={9}
                       value={form.mobileLocal}
-                      onChange={(e) => updateField('mobileLocal', e.target.value)}
-                      placeholder="77 123 4567"
+                      onChange={handleMobileChange}
+                      placeholder="771234567"
                       className="flex-1 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none"
                     />
                   </div>
