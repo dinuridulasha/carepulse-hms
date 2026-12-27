@@ -48,14 +48,14 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <PublicHeader />
 
       {/* Light Hero Section (Stacked Top-to-Bottom) */}
-      <main className="flex-1 bg-gradient-to-b from-white via-slate-50 to-sky-50/40 py-8 sm:py-12">
+      <main className="flex-1 bg-gradient-to-b from-white via-slate-50 to-sky-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 py-8 sm:py-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10 sm:space-y-12">
           {/* Top Section: Wide Auto-Sliding Live Photo Banner */}
-          <div className="relative w-full h-[280px] md:h-[380px] rounded-2xl overflow-hidden shadow-md border border-slate-200/80 bg-gradient-to-br from-sky-100 via-teal-50 to-sky-200 group">
+          <div className="relative w-full h-[280px] md:h-[380px] rounded-2xl overflow-hidden shadow-md border border-slate-200/80 dark:border-slate-700 bg-gradient-to-br from-sky-100 via-teal-50 to-sky-200 dark:from-slate-800 dark:via-slate-800 dark:to-slate-900 group">
             {SLIDES.map((slide, index) => (
               <img
                 key={slide.url}
@@ -115,14 +115,14 @@ export default function LandingPage() {
 
           {/* Bottom Section: Centered Text & CTA */}
           <div className="text-center flex flex-col items-center space-y-5 max-w-2xl mx-auto pb-4">
-            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-tight text-slate-900">
+            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-tight text-slate-900 dark:text-white">
               Unified Clinical &amp;{' '}
-              <span className="bg-gradient-to-r from-sky-600 to-teal-600 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-sky-600 to-teal-600 dark:from-sky-400 dark:to-teal-400 bg-clip-text text-transparent">
                 Operational Care
               </span>
             </h1>
 
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
+            <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
               Manage Patient Admissions, Appointments, Electronic Medical Records (EMR), Laboratory
               Diagnostics, Pharmacy Inventory, and Billing in one secure platform.
             </p>
