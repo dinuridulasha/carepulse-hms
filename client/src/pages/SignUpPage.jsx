@@ -22,7 +22,6 @@ import api from '../services/api';
 import {
   isMinLength,
   isRequired,
-  isValidEmail,
   validateFields,
 } from '../utils/validators';
 
@@ -37,6 +36,15 @@ const NATIONALITIES = [
 ];
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function validateSignUpEmail(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed || !EMAIL_REGEX.test(trimmed)) {
+    return 'Please enter a valid email address (e.g. name@example.com)';
+  }
+  return '';
+}
 
 function normalizeSriLankanMobile(rawMobile) {
   const digits = String(rawMobile || '').replace(/[\s()-]/g, '').replace(/^\+94/, '').replace(/^0/, '');
@@ -107,9 +115,10 @@ export default function SignUpPage() {
     return isValid;
   };
 
-  const validateStep2 = () => {
+  const validateStep2 = (emailValue = form.email) => {
+    const trimmedEmail = String(emailValue || '').trim();
     const { errors: stepErrors, isValid } = validateFields({
-      email: isValidEmail(form.email),
+      email: validateSignUpEmail(trimmedEmail),
       gender: isRequired(form.gender, 'Please select your gender'),
       password: isMinLength(form.password, 6, 'Password must be at least 6 characters'),
       confirmPassword:
@@ -134,7 +143,11 @@ export default function SignUpPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setApiError('');
-    if (!validateStep2()) return;
+    const trimmedEmail = form.email.trim();
+    if (trimmedEmail !== form.email) {
+      setForm((prev) => ({ ...prev, email: trimmedEmail }));
+    }
+    if (!validateStep2(trimmedEmail)) return;
 
     setSubmitting(true);
     try {
@@ -142,7 +155,7 @@ export default function SignUpPage() {
         nationality: form.nationality.trim(),
         phone: normalizeSriLankanMobile(form.mobileLocal),
         full_name: form.full_name.trim(),
-        email: form.email.trim(),
+        email: trimmedEmail,
         gender: form.gender,
         blood_group: form.blood_group || null,
         password: form.password,
@@ -378,7 +391,24 @@ export default function SignUpPage() {
                     <input
                       type="email"
                       value={form.email}
-                      onChange={(e) => updateField('email', e.target.value)}
+                      onChange={(e) => {
+                        const nextEmail = e.target.value;
+                        updateField('email', nextEmail);
+                        if (errors.email) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            email: validateSignUpEmail(nextEmail),
+                          }));
+                        }
+                      }}
+                      onBlur={() => {
+                        if (form.email.trim()) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            email: validateSignUpEmail(form.email),
+                          }));
+                        }
+                      }}
                       placeholder="you@example.com"
                       className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/25 ${
                         errors.email ? 'border-red-400' : 'border-slate-200 focus:border-teal-500'
