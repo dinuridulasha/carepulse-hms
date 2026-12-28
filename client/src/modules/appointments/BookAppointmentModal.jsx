@@ -312,7 +312,7 @@ export default function BookAppointmentModal({ isOpen, onClose, onBooked, defaul
                     <span>Checking session queue...</span>
                   ) : (
                     <span>
-                      Booked: {queueInfo?.booked_count ?? 0} | Your Token: #
+                      Booked: {queueInfo?.booked_count ?? 0} | Appointment No: #
                       {queueInfo?.next_queue ?? 1}
                     </span>
                   )}

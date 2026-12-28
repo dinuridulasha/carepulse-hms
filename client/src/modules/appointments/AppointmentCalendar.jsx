@@ -300,7 +300,7 @@ export default function AppointmentCalendar() {
                           </p>
                           {appt.queue_number != null && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                              Token #{appt.queue_number}
+                              Appointment No: #{appt.queue_number}
                             </span>
                           )}
                         </div>
