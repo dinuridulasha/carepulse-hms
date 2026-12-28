@@ -1,6 +1,6 @@
-const { pool } = require('../config/db');
+const { pool, ensureAppointmentSchema } = require('../config/db');
 const { asyncHandler, createHttpError } = require('../utils/asyncHandler');
-const { buildUpdateFields } = require('../utils/dbHelpers');
+const { withTransaction, buildUpdateFields } = require('../utils/dbHelpers');
 const {
   assertEnum,
   assertPositiveInt,
@@ -10,7 +10,7 @@ const {
 
 const VALID_APPOINTMENT_STATUSES = ['Scheduled', 'Completed', 'Cancelled', 'Rescheduled'];
 
-async function ensureSlotAvailable(doctorId, appointmentDate, timeSlot, excludeAppointmentId = null) {
+async function getNextSessionQueueNumber(conn, doctorId, appointmentDate, timeSlot, excludeAppointmentId = null) {
   const params = [doctorId, appointmentDate, timeSlot];
   let excludeSql = '';
   if (excludeAppointmentId) {
@@ -18,27 +18,54 @@ async function ensureSlotAvailable(doctorId, appointmentDate, timeSlot, excludeA
     params.push(excludeAppointmentId);
   }
 
-  const [conflicts] = await pool.query(
-    `SELECT appointment_id FROM appointments
+  const [rows] = await conn.query(
+    `SELECT COUNT(*) AS booked_count, COALESCE(MAX(queue_number), 0) AS max_queue
+     FROM appointments
      WHERE doctor_id = ?
        AND appointment_date = ?
        AND time_slot = ?
-       AND status IN ('Scheduled', 'Rescheduled')
-       ${excludeSql}
-     LIMIT 1`,
+       AND status != 'Cancelled'
+       ${excludeSql}`,
     params
   );
 
-  if (conflicts.length > 0) {
-    throw createHttpError(409, 'This doctor already has an appointment booked for that time slot.');
-  }
+  const bookedCount = Number(rows[0]?.booked_count || 0);
+  const maxQueue = Number(rows[0]?.max_queue || 0);
+  return {
+    booked_count: bookedCount,
+    next_queue: Math.max(bookedCount, maxQueue) + 1,
+  };
 }
+
+/**
+ * GET /api/appointments/next-queue
+ * Returns the booked non-cancelled count and next sequential queue/token number
+ * for a given doctor, date, and session time_slot.
+ */
+const getNextQueueNumber = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
+  const { doctor_id, appointment_date, time_slot } = req.query;
+
+  assertPositiveInt(doctor_id, 'doctor_id');
+  assertRequired(appointment_date, 'appointment_date');
+  assertRequired(time_slot, 'time_slot');
+
+  const queueInfo = await getNextSessionQueueNumber(
+    pool,
+    Number(doctor_id),
+    String(appointment_date).slice(0, 10),
+    String(time_slot).trim()
+  );
+
+  res.json({ success: true, data: queueInfo });
+});
 
 /**
  * GET /api/appointments
  * Lists appointments with optional filters: doctor_id, patient_id, date, start_date, end_date, status.
  */
 const getAllAppointments = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
   const { doctor_id, patient_id, date, start_date, end_date, status } = req.query;
   const conditions = [];
   const params = [];
@@ -80,7 +107,7 @@ const getAllAppointments = asyncHandler(async (req, res) => {
      INNER JOIN users u ON d.user_id = u.user_id
      INNER JOIN departments dept ON d.department_id = dept.department_id
      ${whereClause}
-     ORDER BY ap.appointment_date DESC, ap.time_slot ASC`,
+     ORDER BY ap.appointment_date DESC, ap.time_slot ASC, ap.queue_number ASC, ap.appointment_id ASC`,
     params
   );
 
@@ -88,6 +115,7 @@ const getAllAppointments = asyncHandler(async (req, res) => {
 });
 
 const getAppointmentById = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
   const [rows] = await pool.query(
     `SELECT ap.*,
             p.full_name AS patient_name, p.phone AS patient_phone,
@@ -111,29 +139,46 @@ const getAppointmentById = asyncHandler(async (req, res) => {
 });
 
 const createAppointment = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
   const { patient_id, doctor_id, appointment_date, time_slot, notes = null } = req.body;
   assertPositiveInt(patient_id, 'patient_id');
   assertPositiveInt(doctor_id, 'doctor_id');
   assertTodayOrFutureDate(appointment_date, 'Appointment date');
   assertRequired(time_slot, 'Time slot');
 
-  await ensureSlotAvailable(doctor_id, appointment_date, time_slot);
+  const created = await withTransaction(async (conn) => {
+    const [qRows] = await conn.query(
+      `SELECT COUNT(*) AS booked_count, COALESCE(MAX(queue_number), 0) AS max_queue
+       FROM appointments
+       WHERE doctor_id = ?
+         AND appointment_date = ?
+         AND time_slot = ?
+         AND status != 'Cancelled'
+       FOR UPDATE`,
+      [doctor_id, appointment_date, time_slot]
+    );
+    const nextQueue =
+      Math.max(Number(qRows[0]?.booked_count || 0), Number(qRows[0]?.max_queue || 0)) + 1;
 
-  const [result] = await pool.query(
-    `INSERT INTO appointments (patient_id, doctor_id, appointment_date, time_slot, status, notes)
-     VALUES (?, ?, ?, ?, 'Scheduled', ?)`,
-    [patient_id, doctor_id, appointment_date, time_slot, notes]
-  );
+    const [result] = await conn.query(
+      `INSERT INTO appointments (patient_id, doctor_id, appointment_date, time_slot, queue_number, status, notes)
+       VALUES (?, ?, ?, ?, ?, 'Scheduled', ?)`,
+      [patient_id, doctor_id, appointment_date, time_slot, nextQueue, notes]
+    );
 
-  const [rows] = await pool.query('SELECT * FROM appointments WHERE appointment_id = ?', [
-    result.insertId,
-  ]);
-  req.auditAction = `BOOK_APPOINTMENT #${result.insertId}`;
+    const [rows] = await conn.query('SELECT * FROM appointments WHERE appointment_id = ?', [
+      result.insertId,
+    ]);
+    return rows[0];
+  });
 
-  res.status(201).json({ success: true, data: rows[0] });
+  req.auditAction = `BOOK_APPOINTMENT #${created.appointment_id} (Token #${created.queue_number})`;
+
+  res.status(201).json({ success: true, data: created });
 });
 
 const updateAppointment = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
   const appointmentId = req.params.id;
   if (req.body.patient_id !== undefined) assertPositiveInt(req.body.patient_id, 'patient_id');
   if (req.body.doctor_id !== undefined) assertPositiveInt(req.body.doctor_id, 'doctor_id');
@@ -151,16 +196,6 @@ const updateAppointment = asyncHandler(async (req, res) => {
   );
   if (existingRows.length === 0) {
     throw createHttpError(404, 'Appointment not found.');
-  }
-
-  const existing = existingRows[0];
-  const nextDoctorId = req.body.doctor_id || existing.doctor_id;
-  const nextDate = req.body.appointment_date || existing.appointment_date;
-  const nextSlot = req.body.time_slot || existing.time_slot;
-  const nextStatus = req.body.status || existing.status;
-
-  if (['Scheduled', 'Rescheduled'].includes(nextStatus)) {
-    await ensureSlotAvailable(nextDoctorId, nextDate, nextSlot, appointmentId);
   }
 
   const built = buildUpdateFields(req.body, [
@@ -189,35 +224,52 @@ const updateAppointment = asyncHandler(async (req, res) => {
 });
 
 const rescheduleAppointment = asyncHandler(async (req, res) => {
+  await ensureAppointmentSchema();
   const appointmentId = req.params.id;
   const { appointment_date, time_slot, notes } = req.body;
 
   assertTodayOrFutureDate(appointment_date, 'Appointment date');
   assertRequired(time_slot, 'Time slot');
 
-  const [existingRows] = await pool.query(
-    'SELECT * FROM appointments WHERE appointment_id = ? LIMIT 1',
-    [appointmentId]
-  );
-  if (existingRows.length === 0) {
-    throw createHttpError(404, 'Appointment not found.');
-  }
+  const updated = await withTransaction(async (conn) => {
+    const [existingRows] = await conn.query(
+      'SELECT * FROM appointments WHERE appointment_id = ? LIMIT 1',
+      [appointmentId]
+    );
+    if (existingRows.length === 0) {
+      throw createHttpError(404, 'Appointment not found.');
+    }
 
-  await ensureSlotAvailable(existingRows[0].doctor_id, appointment_date, time_slot, appointmentId);
+    const [qRows] = await conn.query(
+      `SELECT COUNT(*) AS booked_count, COALESCE(MAX(queue_number), 0) AS max_queue
+       FROM appointments
+       WHERE doctor_id = ?
+         AND appointment_date = ?
+         AND time_slot = ?
+         AND status != 'Cancelled'
+         AND appointment_id != ?
+       FOR UPDATE`,
+      [existingRows[0].doctor_id, appointment_date, time_slot, appointmentId]
+    );
+    const nextQueue =
+      Math.max(Number(qRows[0]?.booked_count || 0), Number(qRows[0]?.max_queue || 0)) + 1;
 
-  await pool.query(
-    `UPDATE appointments
-     SET appointment_date = ?, time_slot = ?, status = 'Rescheduled', notes = COALESCE(?, notes)
-     WHERE appointment_id = ?`,
-    [appointment_date, time_slot, notes || null, appointmentId]
-  );
+    await conn.query(
+      `UPDATE appointments
+       SET appointment_date = ?, time_slot = ?, queue_number = ?, status = 'Rescheduled', notes = COALESCE(?, notes)
+       WHERE appointment_id = ?`,
+      [appointment_date, time_slot, nextQueue, notes || null, appointmentId]
+    );
 
-  const [updated] = await pool.query('SELECT * FROM appointments WHERE appointment_id = ?', [
-    appointmentId,
-  ]);
+    const [rows] = await conn.query('SELECT * FROM appointments WHERE appointment_id = ?', [
+      appointmentId,
+    ]);
+    return rows[0];
+  });
+
   req.auditAction = `RESCHEDULE_APPOINTMENT #${appointmentId}`;
 
-  res.json({ success: true, data: updated[0] });
+  res.json({ success: true, data: updated });
 });
 
 const updateAppointmentStatus = asyncHandler(async (req, res) => {
@@ -257,6 +309,7 @@ const deleteAppointment = asyncHandler(async (req, res) => {
 module.exports = {
   getAllAppointments,
   getAppointmentById,
+  getNextQueueNumber,
   createAppointment,
   updateAppointment,
   rescheduleAppointment,

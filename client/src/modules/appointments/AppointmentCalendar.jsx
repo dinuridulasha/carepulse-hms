@@ -294,9 +294,16 @@ export default function AppointmentCalendar() {
                   return (
                     <tr key={appt.appointment_id} className="hover:bg-sky-50/40 transition-colors">
                       <td className="px-4 py-3">
-                        <p className="font-medium text-slate-900">
-                          {String(appt.appointment_date).slice(0, 10)}
-                        </p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-medium text-slate-900">
+                            {String(appt.appointment_date).slice(0, 10)}
+                          </p>
+                          {appt.queue_number != null && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                              Token #{appt.queue_number}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                           <Clock className="w-3 h-3" />
                           {appt.time_slot}

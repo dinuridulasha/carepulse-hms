@@ -128,6 +128,30 @@ async function ensurePatientSchema() {
   return patientSchemaPromise;
 }
 
+let appointmentSchemaPromise = null;
+
+/**
+ * Ensures the `appointments.queue_number` column exists on existing databases.
+ */
+async function ensureAppointmentSchema() {
+  if (!appointmentSchemaPromise) {
+    appointmentSchemaPromise = (async () => {
+      try {
+        const [cols] = await pool.query("SHOW COLUMNS FROM appointments LIKE 'queue_number'");
+        if (cols.length === 0) {
+          await pool.query(
+            'ALTER TABLE appointments ADD COLUMN queue_number INT NULL AFTER time_slot'
+          );
+        }
+      } catch (error) {
+        appointmentSchemaPromise = null;
+        throw error;
+      }
+    })();
+  }
+  return appointmentSchemaPromise;
+}
+
 module.exports = {
   pool,
   testConnection,
@@ -135,4 +159,5 @@ module.exports = {
   ensureEmployeeSchema,
   ensureUserProfileSchema,
   ensurePatientSchema,
+  ensureAppointmentSchema,
 };

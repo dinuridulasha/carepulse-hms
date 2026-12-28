@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   doctor_id INT NOT NULL,
   appointment_date DATE NOT NULL,
   time_slot VARCHAR(30) NOT NULL,
+  queue_number INT NULL,
   status ENUM('Scheduled', 'Completed', 'Cancelled', 'Rescheduled') NOT NULL DEFAULT 'Scheduled',
   notes TEXT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

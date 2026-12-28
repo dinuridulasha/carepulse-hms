@@ -12,6 +12,11 @@ router.get(
   appointmentController.getAllAppointments
 );
 router.get(
+  '/next-queue',
+  authorizeRoles(ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST),
+  appointmentController.getNextQueueNumber
+);
+router.get(
   '/:id',
   authorizeRoles(ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST),
   appointmentController.getAppointmentById

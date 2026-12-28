@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Hash } from 'lucide-react';
 import Modal from '../../components/Modal';
 import api from '../../services/api';
 import { formatCurrency, formatDoctorName } from '../../utils/formatters';
@@ -78,6 +78,8 @@ export default function BookAppointmentModal({ isOpen, onClose, onBooked, defaul
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [queueInfo, setQueueInfo] = useState(null);
+  const [loadingQueue, setLoadingQueue] = useState(false);
 
   const selectedDoctor = useMemo(
     () => doctors.find((d) => String(d.doctor_id) === String(form.doctor_id)) || null,
@@ -142,6 +144,37 @@ export default function BookAppointmentModal({ isOpen, onClose, onBooked, defaul
         setError(err.response?.data?.message || 'Failed to load patients and doctors.');
       });
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !form.doctor_id || !form.appointment_date || !form.time_slot || hasNoSessions) {
+      setQueueInfo(null);
+      return;
+    }
+
+    let active = true;
+    setLoadingQueue(true);
+    api
+      .get('/appointments/next-queue', {
+        params: {
+          doctor_id: form.doctor_id,
+          appointment_date: form.appointment_date,
+          time_slot: form.time_slot,
+        },
+      })
+      .then(({ data }) => {
+        if (active) setQueueInfo(data?.data || null);
+      })
+      .catch(() => {
+        if (active) setQueueInfo(null);
+      })
+      .finally(() => {
+        if (active) setLoadingQueue(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, form.doctor_id, form.appointment_date, form.time_slot, hasNoSessions]);
 
   const handleSessionChange = (sessionKey) => {
     const chosen = upcomingSessions.find((s) => s.key === sessionKey);
@@ -268,9 +301,24 @@ export default function BookAppointmentModal({ isOpen, onClose, onBooked, defaul
               No upcoming sessions available for this doctor.
             </p>
           ) : (
-            fieldErrors.session && (
-              <p className="mt-1 text-xs text-rose-600">{fieldErrors.session}</p>
-            )
+            <>
+              {fieldErrors.session && (
+                <p className="mt-1 text-xs text-rose-600">{fieldErrors.session}</p>
+              )}
+              {selectedDoctor && selectedSessionKey && (
+                <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-xs font-semibold text-teal-800 dark:text-teal-200">
+                  <Hash className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  {loadingQueue ? (
+                    <span>Checking session queue...</span>
+                  ) : (
+                    <span>
+                      Booked: {queueInfo?.booked_count ?? 0} | Your Token: #
+                      {queueInfo?.next_queue ?? 1}
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
 
