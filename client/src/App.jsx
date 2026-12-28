@@ -11,6 +11,7 @@ import DashboardPage from './modules/dashboard/DashboardPage';
 import PatientList from './modules/patients/PatientList';
 import DoctorList from './modules/doctors/DoctorList';
 import AppointmentCalendar from './modules/appointments/AppointmentCalendar';
+import AdmissionsPage from './modules/admissions/AdmissionsPage';
 import EmrRecordPage from './modules/emr/EmrRecordPage';
 import LabTestList from './modules/laboratory/LabTestList';
 import PharmacyInventory from './modules/pharmacy/PharmacyInventory';
@@ -61,6 +62,16 @@ export default function App() {
                 allowedRoles={[ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST]}
               >
                 <AppointmentCalendar />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admissions"
+            element={
+              <ProtectedRoute
+                allowedRoles={[ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST]}
+              >
+                <AdmissionsPage />
               </ProtectedRoute>
             }
           />

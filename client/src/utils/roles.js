@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BedDouble,
   Calendar,
   FileText,
   FlaskConical,
@@ -46,6 +47,12 @@ export const NAV_ITEMS = [
     path: '/appointments',
     label: 'Appointments',
     icon: Calendar,
+    roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST],
+  },
+  {
+    path: '/admissions',
+    label: 'Admissions',
+    icon: BedDouble,
     roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST],
   },
   {
