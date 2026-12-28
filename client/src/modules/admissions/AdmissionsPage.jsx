@@ -292,7 +292,7 @@ export default function AdmissionsPage() {
               <option value="">Select patient...</option>
               {patients.map((p) => (
                 <option key={p.patient_id} value={p.patient_id}>
-                  #{p.patient_id} — {p.full_name} ({p.phone})
+                  #{p.patient_id} — {p.full_name} ({p.phone}){p.patient_type ? ` [${p.patient_type}]` : ''}
                 </option>
               ))}
             </select>
